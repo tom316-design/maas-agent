@@ -125,15 +125,21 @@ ${item.suggestion ? `- 改进建议：${item.suggestion}` : ''}`).join('\n');
       console.error('文档分析错误:', err);
       let errorMessage = '文档分析失败';
       
-      if (err.message) {
+      if (err.response?.data?.error) {
+        errorMessage = err.response.data.error;
+      } else if (err.message) {
         if (err.message.includes('文件大小')) {
           errorMessage = err.message;
         } else if (err.message.includes('文件内容为空')) {
           errorMessage = '文件内容为空，请检查文件是否正确';
         } else if (err.message.includes('格式不正确')) {
           errorMessage = '文档格式不正确，请使用正确的文档模板';
-        } else if (err.response?.data?.error) {
-          errorMessage = err.response.data.error;
+        } else if (err.message.includes('不支持的文件格式')) {
+          errorMessage = err.message;
+        } else if (err.code === 'ERR_NETWORK' || err.message === 'Network Error') {
+          errorMessage = '网络连接失败，请检查网络连接后重试';
+        } else {
+          errorMessage = `文档分析失败: ${err.message}`;
         }
       }
       
