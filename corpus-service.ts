@@ -1,3 +1,6 @@
+import { applyTimestamps, generateId, generateUniqueId } from './lib/timestamp-utils';
+import { filterAndPaginate } from './lib/list-utils';
+
 // 语料类型定义
 export interface Corpus {
   id?: string;
@@ -61,24 +64,19 @@ export class CorpusService {
 
   // 添加语料
   async addCorpus(corpus: Corpus): Promise<Corpus> {
-    // 设置创建时间
-    corpus.createdAt = new Date();
-    corpus.updatedAt = new Date();
-    corpus.id = Date.now().toString();
-    
+    applyTimestamps(corpus);
+    corpus.id = generateId();
     this.corpus.push(corpus);
     return corpus;
   }
 
   // 批量添加语料
   async bulkAddCorpus(corpusItems: Corpus[]): Promise<Corpus[]> {
-    const timestamp = new Date();
     const addedItems = corpusItems.map(item => {
-      const newItem = {
+      const newItem: Corpus = {
         ...item,
-        createdAt: timestamp,
-        updatedAt: timestamp,
-        id: Date.now().toString() + Math.random().toString(36).substring(2, 9)
+        ...applyTimestamps({ ...item }),
+        id: generateUniqueId()
       };
       this.corpus.push(newItem);
       return newItem;
@@ -89,34 +87,26 @@ export class CorpusService {
 
   // 获取语料列表
   async getCorpusList(type?: string, limit: number = 20, offset: number = 0): Promise<Corpus[]> {
-    let result = this.corpus;
-    
-    if (type) {
-      result = result.filter(item => item.type === type);
-    }
-    
-    return result.slice(offset, offset + limit);
+    const filters = type
+      ? [(item: Corpus) => item.type === type]
+      : [];
+    return filterAndPaginate(this.corpus, filters, limit, offset);
   }
 
   // 添加故障案例
   async addFaultCase(faultCase: FaultCase): Promise<FaultCase> {
-    faultCase.createdAt = new Date();
-    faultCase.updatedAt = new Date();
-    faultCase.id = Date.now().toString();
-    
+    applyTimestamps(faultCase);
+    faultCase.id = generateId();
     this.faultCases.push(faultCase);
     return faultCase;
   }
 
   // 获取故障案例列表
   async getFaultCases(status?: string, limit: number = 20, offset: number = 0): Promise<FaultCase[]> {
-    let result = this.faultCases;
-    
-    if (status) {
-      result = result.filter(item => item.status === status);
-    }
-    
-    return result.slice(offset, offset + limit);
+    const filters = status
+      ? [(item: FaultCase) => item.status === status]
+      : [];
+    return filterAndPaginate(this.faultCases, filters, limit, offset);
   }
 
   // 获取故障案例详情
@@ -133,23 +123,18 @@ export class CorpusService {
 
   // 获取设备列表
   async getDevices(type?: string, status?: string, limit: number = 20, offset: number = 0): Promise<Device[]> {
-    let result = this.devices;
-    
+    const filters: ((item: Device) => boolean)[] = [];
     if (type) {
-      result = result.filter(item => item.type === type);
+      filters.push(item => item.type === type);
     }
-    
     if (status) {
-      result = result.filter(item => item.status === status);
+      filters.push(item => item.status === status);
     }
-    
-    return result.slice(offset, offset + limit);
+    return filterAndPaginate(this.devices, filters, limit, offset);
   }
 
   // 日志模板处理
   async processLogTemplate(log: string, vendor?: string): Promise<any> {
-    // 这里是日志模板处理的逻辑
-    // 实际项目中可能需要更复杂的处理
     const templates = {
       'huawei': [
         { pattern: /ALARM:(\w+):(.+)/, template: 'ALARM:{code}:{message}' },
@@ -208,4 +193,4 @@ export class CorpusService {
       original: log
     };
   }
-} 
+}

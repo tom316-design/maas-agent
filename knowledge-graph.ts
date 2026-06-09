@@ -1,4 +1,5 @@
-import { neo4jDriver } from './neo4j';
+import { withNeo4jSession } from './lib/neo4j-helpers';
+import { applyTimestamps } from './lib/timestamp-utils';
 
 // 网络实体类型
 export interface NetworkEntity {
@@ -36,24 +37,17 @@ export interface GraphData {
 export class KnowledgeGraphService {
   // 创建实体
   async createEntity(entity: NetworkEntity): Promise<any> {
-    const session = neo4jDriver.session();
-    try {
-      // 设置创建时间
-      if (!entity.properties.createdAt) {
-        entity.properties.createdAt = new Date();
-      }
-      entity.properties.updatedAt = new Date();
+    applyTimestamps(entity.properties);
 
-      const result = await session.writeTransaction(tx =>
-        tx.run(
-          `
-          CREATE (n:${entity.label} $props)
-          RETURN n
-          `,
-          { props: entity.properties }
-        )
+    return withNeo4jSession('write', async (tx) => {
+      const result = await tx.run(
+        `
+        CREATE (n:${entity.label} $props)
+        RETURN n
+        `,
+        { props: entity.properties }
       );
-      
+
       const createdNode = result.records[0].get('n');
       return {
         id: createdNode.identity.toString(),
@@ -61,41 +55,35 @@ export class KnowledgeGraphService {
         label: entity.label,
         type: entity.type
       };
-    } finally {
-      await session.close();
-    }
+    });
   }
 
   // 创建关系
   async createRelation(relation: NetworkRelation): Promise<any> {
-    const session = neo4jDriver.session();
-    try {
-      // 设置时间戳
-      if (!relation.properties.timestamp) {
-        relation.properties.timestamp = new Date();
-      }
+    if (!relation.properties.timestamp) {
+      relation.properties.timestamp = new Date();
+    }
 
-      const result = await session.writeTransaction(tx =>
-        tx.run(
-          `
-          MATCH (start), (end)
-          WHERE ID(start) = $startId AND ID(end) = $endId
-          CREATE (start)-[r:${relation.type} $props]->(end)
-          RETURN r, start, end
-          `,
-          {
-            startId: relation.startNode,
-            endId: relation.endNode,
-            props: relation.properties
-          }
-        )
+    return withNeo4jSession('write', async (tx) => {
+      const result = await tx.run(
+        `
+        MATCH (start), (end)
+        WHERE ID(start) = $startId AND ID(end) = $endId
+        CREATE (start)-[r:${relation.type} $props]->(end)
+        RETURN r, start, end
+        `,
+        {
+          startId: relation.startNode,
+          endId: relation.endNode,
+          props: relation.properties
+        }
       );
-      
+
       const record = result.records[0];
       const rel = record.get('r');
       const start = record.get('start');
       const end = record.get('end');
-      
+
       return {
         id: rel.identity.toString(),
         type: relation.type,
@@ -103,68 +91,53 @@ export class KnowledgeGraphService {
         source: start.identity.toString(),
         target: end.identity.toString()
       };
-    } finally {
-      await session.close();
-    }
+    });
   }
 
   // 查询相关实体
   async queryRelatedEntities(entityId: string, depth: number = 2): Promise<GraphData> {
-    const session = neo4jDriver.session();
-    try {
-      const result = await session.readTransaction(tx =>
-        tx.run(
-          `
-          MATCH path = (n)-[*1..${depth}]-(related)
-          WHERE ID(n) = $entityId
-          RETURN path
-          `,
-          { entityId }
-        )
+    return withNeo4jSession('read', async (tx) => {
+      const result = await tx.run(
+        `
+        MATCH path = (n)-[*1..${depth}]-(related)
+        WHERE ID(n) = $entityId
+        RETURN path
+        `,
+        { entityId }
       );
-      
+
       return this.processPathResults(result.records);
-    } finally {
-      await session.close();
-    }
+    });
   }
 
   // 故障路径分析
   async analyzeFaultPath(faultId: string): Promise<GraphData> {
-    const session = neo4jDriver.session();
-    try {
-      const result = await session.readTransaction(tx =>
-        tx.run(
-          `
-          MATCH path = (fault:Fault {id: $faultId})-[:CAUSED_BY*]->(root:RootCause)
-          RETURN path
-          `,
-          { faultId }
-        )
+    return withNeo4jSession('read', async (tx) => {
+      const result = await tx.run(
+        `
+        MATCH path = (fault:Fault {id: $faultId})-[:CAUSED_BY*]->(root:RootCause)
+        RETURN path
+        `,
+        { faultId }
       );
-      
+
       return this.processPathResults(result.records);
-    } finally {
-      await session.close();
-    }
+    });
   }
 
   // 搜索实体
   async searchEntities(keyword: string): Promise<any[]> {
-    const session = neo4jDriver.session();
-    try {
-      const result = await session.readTransaction(tx =>
-        tx.run(
-          `
-          MATCH (n)
-          WHERE n.name CONTAINS $keyword OR n.description CONTAINS $keyword
-          RETURN n
-          LIMIT 20
-          `,
-          { keyword }
-        )
+    return withNeo4jSession('read', async (tx) => {
+      const result = await tx.run(
+        `
+        MATCH (n)
+        WHERE n.name CONTAINS $keyword OR n.description CONTAINS $keyword
+        RETURN n
+        LIMIT 20
+        `,
+        { keyword }
       );
-      
+
       return result.records.map(record => {
         const node = record.get('n');
         return {
@@ -173,9 +146,7 @@ export class KnowledgeGraphService {
           labels: node.labels
         };
       });
-    } finally {
-      await session.close();
-    }
+    });
   }
 
   // 处理路径结果
@@ -226,4 +197,4 @@ export class KnowledgeGraphService {
       edges: Array.from(edges.values())
     };
   }
-} 
+}
