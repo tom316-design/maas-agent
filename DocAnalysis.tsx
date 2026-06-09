@@ -64,6 +64,14 @@ const DocAnalysis = () => {
 ${item.suggestion ? `- 改进建议：${item.suggestion}` : ''}`).join('\n');
   };
 
+  const ALLOWED_EXTENSIONS = ['.doc', '.docx', '.txt'] as const;
+  const ALLOWED_MIME_TYPES = [
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'text/plain',
+  ] as const;
+  const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
+
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -75,10 +83,19 @@ ${item.suggestion ? `- 改进建议：${item.suggestion}` : ''}`).join('\n');
     setCurrentFileName(file.name);
 
     try {
-      console.log('开始处理文件:', file.name);
-      
-      // 检查文件大小
-      if (file.size > 10 * 1024 * 1024) { // 10MB
+      // Validate file extension
+      const ext = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
+      if (!ALLOWED_EXTENSIONS.includes(ext as typeof ALLOWED_EXTENSIONS[number])) {
+        throw new Error('不支持的文件格式，请上传 .doc、.docx 或 .txt 文件');
+      }
+
+      // Validate MIME type
+      if (file.type && !(ALLOWED_MIME_TYPES as readonly string[]).includes(file.type)) {
+        throw new Error('文件MIME类型不匹配，请上传合法的文档文件');
+      }
+
+      // Check file size
+      if (file.size > MAX_FILE_SIZE) {
         throw new Error('文件大小不能超过10MB');
       }
 

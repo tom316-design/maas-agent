@@ -1,5 +1,15 @@
 import { neo4jDriver } from './neo4j';
 
+// Allowlist for Neo4j labels and relationship types to prevent Cypher injection.
+// Only alphanumeric characters and underscores are permitted.
+const SAFE_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function assertSafeIdentifier(value: string, context: string): void {
+  if (!SAFE_IDENTIFIER.test(value)) {
+    throw new Error(`Invalid ${context}: "${value}". Only alphanumeric characters and underscores are allowed.`);
+  }
+}
+
 // 网络实体类型
 export interface NetworkEntity {
   id?: string;
@@ -44,6 +54,8 @@ export class KnowledgeGraphService {
       }
       entity.properties.updatedAt = new Date();
 
+      assertSafeIdentifier(entity.label, 'entity label');
+
       const result = await session.writeTransaction(tx =>
         tx.run(
           `
@@ -74,6 +86,8 @@ export class KnowledgeGraphService {
       if (!relation.properties.timestamp) {
         relation.properties.timestamp = new Date();
       }
+
+      assertSafeIdentifier(relation.type, 'relation type');
 
       const result = await session.writeTransaction(tx =>
         tx.run(
@@ -112,10 +126,13 @@ export class KnowledgeGraphService {
   async queryRelatedEntities(entityId: string, depth: number = 2): Promise<GraphData> {
     const session = neo4jDriver.session();
     try {
+      // Clamp depth to a safe integer range to prevent injection via string interpolation
+      const safeDepth = Math.max(1, Math.min(Math.floor(depth), 10));
+
       const result = await session.readTransaction(tx =>
         tx.run(
           `
-          MATCH path = (n)-[*1..${depth}]-(related)
+          MATCH path = (n)-[*1..${safeDepth}]-(related)
           WHERE ID(n) = $entityId
           RETURN path
           `,
