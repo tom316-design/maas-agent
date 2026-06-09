@@ -32,11 +32,21 @@ export default function Home() {
         }),
       });
 
+      if (!response.ok) {
+        throw new Error(`请求失败 (HTTP ${response.status})`);
+      }
+
       const data = await response.json();
+
+      if (!data.response) {
+        throw new Error('服务返回了无效的响应格式');
+      }
+
       setMessages(prev => [...prev, { type: 'agent', content: data.response }]);
     } catch (error) {
-      console.error('Error:', error);
-      setMessages(prev => [...prev, { type: 'agent', content: '抱歉，发生了错误，请稍后重试。' }]);
+      console.error('Chat error:', error);
+      const errorMessage = error instanceof Error ? error.message : '未知错误';
+      setMessages(prev => [...prev, { type: 'agent', content: `抱歉，发生了错误：${errorMessage}` }]);
     }
 
     setInput('');

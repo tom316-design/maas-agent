@@ -15,14 +15,15 @@ export const neo4jDriver: Driver = neo4j.driver(
 );
 
 // 数据库连接健康检查
-export async function verifyConnectivity() {
+export async function verifyConnectivity(): Promise<boolean> {
   try {
     await neo4jDriver.verifyConnectivity();
     console.log('Neo4j 连接成功');
     return true;
   } catch (error) {
-    console.error('Neo4j 连接失败:', error);
-    return false;
+    const message = error instanceof Error ? error.message : String(error);
+    console.error('Neo4j 连接失败:', message);
+    throw new Error(`Neo4j 连接失败: ${message}`);
   }
 }
  
