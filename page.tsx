@@ -3,9 +3,9 @@
 import { useState } from 'react';
 
 const API_CONFIG = {
-  APP_URL: 'https://183.235.108.52:38559/api/proxy/api/v1',
-  APP_ID: 'cv34rqpu4vo0g2jv698g',
-  KEY: 'cv3a3k1u4vo0g2jv6p1g'
+  APP_URL: process.env.NEXT_PUBLIC_APP_URL || '',
+  APP_ID: process.env.NEXT_PUBLIC_APP_ID || '',
+  KEY: process.env.NEXT_PUBLIC_APP_KEY || '',
 };
 
 export default function Home() {
