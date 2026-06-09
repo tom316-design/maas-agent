@@ -1,14 +1,15 @@
 import { useState, useRef } from 'react';
 import axios from 'axios';
 import mammoth from 'mammoth';
-
-interface CheckItem {
-  id: number;
-  name: string;
-  status: 'pass' | 'fail' | 'warning';
-  description: string;
-  suggestion?: string;
-}
+import {
+  CheckItem,
+  CheckStatus,
+  getStatusLabel,
+  getStatusStats,
+  calculateScore,
+  formatCheckResults,
+  getPercentage,
+} from './lib/check-item-utils';
 
 interface AnalysisResult {
   completeness: {
@@ -48,21 +49,6 @@ const DocAnalysis = () => {
   const [currentFileName, setCurrentFileName] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'analysis' | 'history'>('analysis');
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const calculateScore = (items: CheckItem[]): number => {
-    if (items.length === 0) return 0;
-    const passedItems = items.filter(item => item.status === 'pass').length;
-    const warningItems = items.filter(item => item.status === 'warning').length;
-    return Math.round((passedItems + warningItems * 0.5) / items.length * 100);
-  };
-
-  const formatCheckResults = (items: CheckItem[]): string => {
-    return items.map(item => `
-### ${item.name}
-- 状态：${item.status === 'pass' ? '通过' : item.status === 'fail' ? '不通过' : '警告'}
-- 问题描述：${item.description}
-${item.suggestion ? `- 改进建议：${item.suggestion}` : ''}`).join('\n');
-  };
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -202,16 +188,12 @@ ${item.suggestion ? `- 改进建议：${item.suggestion}` : ''}`).join('\n');
     if (!result) return;
 
     const formatStats = (items: CheckItem[]) => {
-      const stats = {
-        pass: items.filter(item => item.status === 'pass').length,
-        fail: items.filter(item => item.status === 'fail').length,
-        warning: items.filter(item => item.status === 'warning').length
-      };
+      const stats = getStatusStats(items);
       const total = items.length;
       return `- 总检查项：${total}
-- 通过：${stats.pass} (${Math.round((stats.pass / total) * 100)}%)
-- 不通过：${stats.fail} (${Math.round((stats.fail / total) * 100)}%)
-- 警告：${stats.warning} (${Math.round((stats.warning / total) * 100)}%)`;
+- 通过：${stats.pass} (${getPercentage(stats.pass, total)}%)
+- 不通过：${stats.fail} (${getPercentage(stats.fail, total)}%)
+- 警告：${stats.warning} (${getPercentage(stats.warning, total)}%)`;
     };
 
     const content = `# UPF割接方案分析报告
@@ -452,44 +434,38 @@ ${[...result.completeness.items, ...result.accuracy.items]
 };
 
 const StatisticsChart = ({ items }: { items: CheckItem[] }) => {
-  const stats = {
-    pass: items.filter(item => item.status === 'pass').length,
-    fail: items.filter(item => item.status === 'fail').length,
-    warning: items.filter(item => item.status === 'warning').length
-  };
-
+  const stats = getStatusStats(items);
   const total = items.length;
-  const getPercentage = (count: number) => Math.round((count / total) * 100);
 
   return (
     <div className="p-4">
       <div className="flex items-center justify-between mb-4">
         <div className="flex-1 text-center">
           <div className="text-2xl font-bold text-green-600">{stats.pass}</div>
-          <div className="text-sm text-gray-500">通过 ({getPercentage(stats.pass)}%)</div>
+          <div className="text-sm text-gray-500">通过 ({getPercentage(stats.pass, total)}%)</div>
         </div>
         <div className="flex-1 text-center">
           <div className="text-2xl font-bold text-red-600">{stats.fail}</div>
-          <div className="text-sm text-gray-500">不通过 ({getPercentage(stats.fail)}%)</div>
+          <div className="text-sm text-gray-500">不通过 ({getPercentage(stats.fail, total)}%)</div>
         </div>
         <div className="flex-1 text-center">
           <div className="text-2xl font-bold text-yellow-600">{stats.warning}</div>
-          <div className="text-sm text-gray-500">警告 ({getPercentage(stats.warning)}%)</div>
+          <div className="text-sm text-gray-500">警告 ({getPercentage(stats.warning, total)}%)</div>
         </div>
       </div>
       
       <div className="h-4 flex rounded-full overflow-hidden">
         <div 
           className="bg-green-500 transition-all duration-500"
-          style={{ width: `${getPercentage(stats.pass)}%` }}
+          style={{ width: `${getPercentage(stats.pass, total)}%` }}
         />
         <div 
           className="bg-red-500 transition-all duration-500"
-          style={{ width: `${getPercentage(stats.fail)}%` }}
+          style={{ width: `${getPercentage(stats.fail, total)}%` }}
         />
         <div 
           className="bg-yellow-500 transition-all duration-500"
-          style={{ width: `${getPercentage(stats.warning)}%` }}
+          style={{ width: `${getPercentage(stats.warning, total)}%` }}
         />
       </div>
     </div>
@@ -498,7 +474,7 @@ const StatisticsChart = ({ items }: { items: CheckItem[] }) => {
 
 const CheckResultTable = ({ items, title }: { items: CheckItem[], title: string }) => {
   const [sortConfig, setSortConfig] = useState<SortConfig | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pass' | 'fail' | 'warning'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | CheckStatus>('all');
   const [searchTerm, setSearchTerm] = useState('');
 
   const sortedAndFilteredItems = [...items]
@@ -533,9 +509,7 @@ const CheckResultTable = ({ items, title }: { items: CheckItem[], title: string 
     return sortConfig.direction === 'asc' ? '↑' : '↓';
   };
 
-  const getStatusCount = (status: 'pass' | 'fail' | 'warning') => {
-    return items.filter(item => item.status === status).length;
-  };
+  const stats = getStatusStats(items);
 
   return (
     <div className="mb-8">
@@ -569,7 +543,7 @@ const CheckResultTable = ({ items, title }: { items: CheckItem[], title: string 
                 statusFilter === 'pass' ? 'bg-green-100 text-green-800' : 'hover:bg-gray-100'
               }`}
             >
-              通过 ({getStatusCount('pass')})
+              通过 ({stats.pass})
             </button>
             <button
               onClick={() => setStatusFilter('fail')}
@@ -577,7 +551,7 @@ const CheckResultTable = ({ items, title }: { items: CheckItem[], title: string 
                 statusFilter === 'fail' ? 'bg-red-100 text-red-800' : 'hover:bg-gray-100'
               }`}
             >
-              不通过 ({getStatusCount('fail')})
+              不通过 ({stats.fail})
             </button>
             <button
               onClick={() => setStatusFilter('warning')}
@@ -585,7 +559,7 @@ const CheckResultTable = ({ items, title }: { items: CheckItem[], title: string 
                 statusFilter === 'warning' ? 'bg-yellow-100 text-yellow-800' : 'hover:bg-gray-100'
               }`}
             >
-              警告 ({getStatusCount('warning')})
+              警告 ({stats.warning})
             </button>
           </div>
         </div>
@@ -631,8 +605,7 @@ const CheckResultTable = ({ items, title }: { items: CheckItem[], title: string 
                     ${item.status === 'pass' ? 'bg-green-100 text-green-800' : 
                       item.status === 'fail' ? 'bg-red-100 text-red-800' : 
                       'bg-yellow-100 text-yellow-800'}`}>
-                    {item.status === 'pass' ? '通过' : 
-                     item.status === 'fail' ? '不通过' : '警告'}
+                    {getStatusLabel(item.status)}
                   </span>
                 </td>
                 <td className="px-6 py-4 text-sm text-gray-500">
@@ -656,4 +629,4 @@ const CheckResultTable = ({ items, title }: { items: CheckItem[], title: string 
   );
 };
 
-export default DocAnalysis; 
+export default DocAnalysis;
